@@ -1,0 +1,7 @@
+node_modules/
+.venv/
+.expo/
+.expo-verify/
+dist/
+.env
+npm-debug.log*

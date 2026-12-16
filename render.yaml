@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: pulsewave-server
+    runtime: docker
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production
