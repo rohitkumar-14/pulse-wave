@@ -12,13 +12,16 @@
     },
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.pulsewave.music",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
           "audio"
         ]
       }
     },
     "android": {
+      "package": "com.pulsewave.music",
       "adaptiveIcon": {
         "backgroundColor": "#090910",
         "foregroundImage": "./assets/android-icon-foreground.png",

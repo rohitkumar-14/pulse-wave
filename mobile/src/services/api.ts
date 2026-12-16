@@ -1,6 +1,6 @@
 import { Track } from '../types/music';
 
-export const DEFAULT_SERVER_URL = 'http://localhost:4000';
+export const DEFAULT_SERVER_URL = 'https://pulsewave-server-i31o.onrender.com';
 
 export const DEMO_TRACKS: Track[] = [
   {
@@ -145,7 +145,7 @@ export async function searchOrResolveQuery(
     }
     throw new Error(
       err?.message ||
-        'Could not reach companion server. Start server/index.js and set its LAN URL in Settings.'
+      'Could not reach companion server. Start server/index.js and set its LAN URL in Settings.'
     );
   }
 }
