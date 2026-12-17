@@ -41,13 +41,18 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
     toggleLike,
     downloadTrackToStorage,
     jamQueueTrack,
+    searchQuery: query,
+    setSearchQuery: setQuery,
+    searchResults: results,
+    setSearchResults: setResults,
+    searchMode,
+    setSearchMode,
+    searchError: error,
+    setSearchError: setError,
+    clearSearch,
   } = useMusic();
 
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [searchMode, setSearchMode] = useState<string | null>(null);
 
   const detectedInputKind = useMemo(() => {
     const q = query.trim();
@@ -114,11 +119,7 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
           />
           {query.length > 0 ? (
             <Pressable
-              onPress={() => {
-                setQuery('');
-                setResults([]);
-                setError(null);
-              }}
+              onPress={clearSearch}
               hitSlop={8}
             >
               <Ionicons name="close-circle" size={20} color={theme.textMuted} />

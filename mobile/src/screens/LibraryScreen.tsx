@@ -40,6 +40,7 @@ export const LibraryScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
     removeTrackFromPlaylist,
     downloadTrackToStorage,
     removeOfflineTrack,
+    deleteTrackPermanently,
     importLocalAudioFile,
     jamQueueTrack,
   } = useMusic();
@@ -81,6 +82,59 @@ export const LibraryScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
         },
       },
     ]);
+  };
+
+  const confirmPermanentDelete = (track: Track) => {
+    Alert.alert(
+      'Delete Song Permanently',
+      `Remove "${track.title}" permanently from all playlists, Liked Songs, history, and phone storage?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Permanently',
+          style: 'destructive',
+          onPress: () => deleteTrackPermanently(track.id),
+        },
+      ]
+    );
+  };
+
+  const promptPlaylistTrackRemove = (playlistId: string, track: Track) => {
+    Alert.alert(
+      'Remove Song',
+      `What would you like to do with "${track.title}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove from Playlist',
+          onPress: () => removeTrackFromPlaylist(playlistId, track.id),
+        },
+        {
+          text: 'Delete Permanently',
+          style: 'destructive',
+          onPress: () => deleteTrackPermanently(track.id),
+        },
+      ]
+    );
+  };
+
+  const promptOfflineTrackDelete = (track: Track) => {
+    Alert.alert(
+      'Storage Options',
+      `Choose how to remove "${track.title}":`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Offline File Only',
+          onPress: () => removeOfflineTrack(track.id),
+        },
+        {
+          text: 'Delete Song Permanently',
+          style: 'destructive',
+          onPress: () => deleteTrackPermanently(track.id),
+        },
+      ]
+    );
   };
 
   if (selectedPlaylist) {
@@ -152,11 +206,11 @@ export const LibraryScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
                 />
               </View>
               <Pressable
-                onPress={() => removeTrackFromPlaylist(selectedPlaylist.id, track.id)}
+                onPress={() => promptPlaylistTrackRemove(selectedPlaylist.id, track)}
                 hitSlop={8}
                 style={styles.removeBtn}
               >
-                <Ionicons name="remove-circle-outline" size={20} color={theme.textSubtle} />
+                <Ionicons name="trash-outline" size={19} color={theme.danger} />
               </Pressable>
             </View>
           ))
@@ -326,6 +380,7 @@ export const LibraryScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
                 onAddToPlaylist={() => onPickPlaylistForTrack(track)}
                 onDownload={() => downloadTrackToStorage(track)}
                 onJamQueue={jamRoom ? () => jamQueueTrack(track) : undefined}
+                onDelete={() => confirmPermanentDelete(track)}
               />
             ))
           )}
@@ -373,11 +428,11 @@ export const LibraryScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
                   />
                 </View>
                 <Pressable
-                  onPress={() => removeOfflineTrack(track.id)}
+                  onPress={() => promptOfflineTrackDelete(track)}
                   hitSlop={8}
                   style={styles.removeBtn}
                 >
-                  <Ionicons name="trash-outline" size={19} color={theme.textSubtle} />
+                  <Ionicons name="trash-outline" size={19} color={theme.danger} />
                 </Pressable>
               </View>
             ))

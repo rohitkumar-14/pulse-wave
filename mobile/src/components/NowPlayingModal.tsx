@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Dimensions,
   Modal,
   Pressable,
@@ -40,6 +41,7 @@ interface NowPlayingModalProps {
   onOpenPlaylistPicker: () => void;
   onDownload: () => void;
   onOpenJam: () => void;
+  onDeletePermanent?: () => void;
 }
 
 const { width } = Dimensions.get('window');
@@ -70,6 +72,7 @@ export const NowPlayingModal: React.FC<NowPlayingModalProps> = ({
   onOpenPlaylistPicker,
   onDownload,
   onOpenJam,
+  onDeletePermanent,
 }) => {
   const [barWidth, setBarWidth] = useState(1);
 
@@ -267,6 +270,31 @@ export const NowPlayingModal: React.FC<NowPlayingModalProps> = ({
                 {isSavedOffline ? 'Saved Offline' : isDownloading ? 'Saving...' : 'Save to Phone'}
               </Text>
             </Pressable>
+
+            {onDeletePermanent && (
+              <Pressable
+                onPress={() =>
+                  Alert.alert(
+                    'Delete Song Permanently',
+                    `Remove "${track.title}" permanently from all playlists, Liked Songs, and phone storage?`,
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: onDeletePermanent,
+                      },
+                    ]
+                  )
+                }
+                style={[
+                  styles.deletePillBtn,
+                  { backgroundColor: theme.surface, borderColor: theme.danger },
+                ]}
+              >
+                <Ionicons name="trash-outline" size={18} color={theme.danger} />
+              </Pressable>
+            )}
           </View>
         </SafeAreaView>
       </LinearGradient>
@@ -378,6 +406,13 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     gap: 7,
+  },
+  deletePillBtn: {
+    width: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
   },
   pillText: { fontSize: 13.5, fontWeight: '700' },
 });

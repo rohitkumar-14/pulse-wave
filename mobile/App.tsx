@@ -40,6 +40,7 @@ const AppShell: React.FC = () => {
     createPlaylist,
     addTrackToPlaylist,
     downloadTrackToStorage,
+    deleteTrackPermanently,
   } = useMusic();
 
   const [activeTab, setActiveTab] = useState<TabKey>('home');
@@ -69,13 +70,20 @@ const AppShell: React.FC = () => {
             onOpenSettings={() => setShowSettings(true)}
             onPickPlaylistForTrack={(t) => setPickerTrack(t)}
           />
-        ) : activeTab === 'search' ? (
-          <SearchScreen onPickPlaylistForTrack={(t) => setPickerTrack(t)} />
         ) : activeTab === 'library' ? (
           <LibraryScreen onPickPlaylistForTrack={(t) => setPickerTrack(t)} />
-        ) : (
+        ) : activeTab === 'jam' ? (
           <JamScreen />
-        )}
+        ) : null}
+
+        <View
+          style={[
+            styles.persistedTab,
+            { display: !showSettings && activeTab === 'search' ? 'flex' : 'none' },
+          ]}
+        >
+          <SearchScreen onPickPlaylistForTrack={(t) => setPickerTrack(t)} />
+        </View>
       </View>
 
       <View style={styles.bottomDock}>
@@ -170,6 +178,12 @@ const AppShell: React.FC = () => {
           setShowSettings(false);
           setActiveTab('jam');
         }}
+        onDeletePermanent={() => {
+          if (currentTrack) {
+            deleteTrackPermanently(currentTrack.id);
+            setShowNowPlaying(false);
+          }
+        }}
       />
 
       <PlaylistPickerModal
@@ -200,6 +214,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   screenArea: {
+    flex: 1,
+  },
+  persistedTab: {
     flex: 1,
   },
   bottomDock: {

@@ -84,7 +84,17 @@ interface MusicContextValue {
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
   downloadTrackToStorage: (track: Track) => Promise<Track | null>;
   removeOfflineTrack: (trackId: string) => void;
+  deleteTrackPermanently: (trackId: string) => void;
   importLocalAudioFile: () => Promise<void>;
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  searchResults: Track[];
+  setSearchResults: (tracks: Track[]) => void;
+  searchMode: string | null;
+  setSearchMode: (mode: string | null) => void;
+  searchError: string | null;
+  setSearchError: (err: string | null) => void;
+  clearSearch: () => void;
   jamConnected: boolean;
   jamRoom: JamRoomState | null;
   jamMemberId: string | null;
@@ -122,6 +132,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
   const [resolvingIds, setResolvingIds] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchResults, setSearchResults] = useState<Track[]>([]);
+  const [searchMode, setSearchMode] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   // Listen Together (Jam) state
   const [jamConnected, setJamConnected] = useState(false);
@@ -610,6 +624,59 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [refreshStorageBytes]
   );
 
+  const deleteTrackPermanently = useCallback(
+    (trackId: string) => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+      const tr = tracksByIdRef.current[trackId];
+      if (tr?.localUri) {
+        deleteLocalTrackFile(tr.localUri);
+      }
+
+      if (currentTrackRef.current?.id === trackId && playerRef.current) {
+        try {
+          playerRef.current.pause();
+          playerRef.current.clearLockScreenControls();
+        } catch {
+          // ignore
+        }
+        setCurrentTrack(null);
+        setIsPlaying(false);
+        setPositionMs(0);
+        setDurationMs(0);
+      }
+
+      setLikedIds((prev) => prev.filter((id) => id !== trackId));
+      setRecentIds((prev) => prev.filter((id) => id !== trackId));
+      setQueue((prev) => prev.filter((t) => t.id !== trackId));
+      setPlaylists((prev) =>
+        prev.map((p) =>
+          p.trackIds.includes(trackId)
+            ? {
+                ...p,
+                trackIds: p.trackIds.filter((id) => id !== trackId),
+                updatedAt: Date.now(),
+              }
+            : p
+        )
+      );
+      setTracksById((prev) => {
+        if (!prev[trackId]) return prev;
+        const next = { ...prev };
+        delete next[trackId];
+        return next;
+      });
+      refreshStorageBytes();
+    },
+    [refreshStorageBytes]
+  );
+
+  const clearSearch = useCallback(() => {
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchMode(null);
+    setSearchError(null);
+  }, []);
+
   const importLocalAudioFile = useCallback(async () => {
     try {
       const res = await DocumentPicker.getDocumentAsync({
@@ -841,7 +908,17 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     removeTrackFromPlaylist,
     downloadTrackToStorage,
     removeOfflineTrack,
+    deleteTrackPermanently,
     importLocalAudioFile,
+    searchQuery,
+    setSearchQuery,
+    searchResults,
+    setSearchResults,
+    searchMode,
+    setSearchMode,
+    searchError,
+    setSearchError,
+    clearSearch,
     jamConnected,
     jamRoom,
     jamMemberId,

@@ -19,6 +19,7 @@ interface TrackRowProps {
   onAddToPlaylist?: () => void;
   onDownload?: () => void;
   onJamQueue?: () => void;
+  onDelete?: () => void;
   showPreviewLabel?: boolean;
 }
 
@@ -36,6 +37,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   onAddToPlaylist,
   onDownload,
   onJamQueue,
+  onDelete,
   showPreviewLabel,
 }) => {
   return (
@@ -131,6 +133,12 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         {onAddToPlaylist && (
           <Pressable onPress={onAddToPlaylist} hitSlop={8} style={styles.actionBtn}>
             <Ionicons name="add-circle-outline" size={21} color={theme.textMuted} />
+          </Pressable>
+        )}
+
+        {onDelete && (
+          <Pressable onPress={onDelete} hitSlop={8} style={styles.actionBtn}>
+            <Ionicons name="trash-outline" size={19} color={theme.danger} />
           </Pressable>
         )}
       </View>

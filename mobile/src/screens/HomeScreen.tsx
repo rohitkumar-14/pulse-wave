@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -47,6 +48,7 @@ export const HomeScreen: React.FC<Props> = ({
     playTrack,
     toggleLike,
     downloadTrackToStorage,
+    deleteTrackPermanently,
     jamQueueTrack,
   } = useMusic();
 
@@ -241,6 +243,20 @@ export const HomeScreen: React.FC<Props> = ({
               onAddToPlaylist={() => onPickPlaylistForTrack(track)}
               onDownload={() => downloadTrackToStorage(track)}
               onJamQueue={jamRoom ? () => jamQueueTrack(track) : undefined}
+              onDelete={() =>
+                Alert.alert(
+                  'Delete Song Permanently',
+                  `Remove "${track.title}" permanently from all playlists, Liked Songs, history, and phone storage?`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete Permanently',
+                      style: 'destructive',
+                      onPress: () => deleteTrackPermanently(track.id),
+                    },
+                  ]
+                )
+              }
             />
           ))}
         </View>
