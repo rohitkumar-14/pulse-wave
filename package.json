@@ -7,6 +7,8 @@
     "server:dev": "npm --prefix server run dev",
     "mobile": "npm --prefix mobile start",
     "android": "npm --prefix mobile run android",
-    "ios": "npm --prefix mobile run ios"
+    "ios": "npm --prefix mobile run ios",
+    "build:apk": "cd mobile && eas build -p android --profile preview --clear-cache",
+    "build:ios": "cd mobile && eas build -p ios --profile preview --clear-cache"
   }
 }
