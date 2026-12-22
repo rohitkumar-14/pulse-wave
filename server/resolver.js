@@ -1,4 +1,5 @@
 const { execFile } = require('child_process');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -8,6 +9,31 @@ const ytdl = require('@distube/ytdl-core');
 const STREAM_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const streamCache = new Map(); // streamId -> { upstreamUrl, headers, mimeType, title, artist, artwork, durationMs, sourceUrl, createdAt }
 const urlToStreamId = new Map(); // normalizedUrl -> streamId
+
+function getCookiesFilePath() {
+  const localCookies = path.join(__dirname, 'cookies.txt');
+  if (fs.existsSync(localCookies)) return localCookies;
+
+  const tmpCookies = path.join(os.tmpdir(), 'pulsewave_yt_cookies.txt');
+  if (process.env.YTDLP_COOKIES_BASE64) {
+    try {
+      const decoded = Buffer.from(process.env.YTDLP_COOKIES_BASE64, 'base64').toString('utf8');
+      fs.writeFileSync(tmpCookies, decoded, 'utf8');
+      return tmpCookies;
+    } catch {
+      return null;
+    }
+  }
+  if (process.env.YTDLP_COOKIES) {
+    try {
+      fs.writeFileSync(tmpCookies, process.env.YTDLP_COOKIES, 'utf8');
+      return tmpCookies;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 function getYtdlpExecutable() {
   const venvWin = path.join(__dirname, '.venv', 'Scripts', 'yt-dlp.exe');
@@ -45,12 +71,15 @@ async function checkYtdlpAvailable() {
 }
 
 async function runYtdlpJson(targetUrl, extraArgs = []) {
+  const cookiesPath = getCookiesFilePath();
+  const cookieArgs = cookiesPath ? ['--cookies', cookiesPath] : [];
   const args = [
     '--dump-single-json',
     '--no-playlist',
     '--no-warnings',
     '-f',
     'bestaudio[ext=m4a][protocol!*=m3u8]/bestaudio[ext=mp4][protocol!*=m3u8]/bestaudio[protocol!*=m3u8]/best[ext=mp4][protocol!*=m3u8]/bestaudio/best',
+    ...cookieArgs,
     ...extraArgs,
     targetUrl,
   ];
@@ -290,6 +319,12 @@ async function resolveUrlToTrack(rawUrl, baseUrl) {
     try {
       resolved = await resolveWithYtdlCore(rawUrl);
     } catch (ytdlErr) {
+      const rawErrText = `${ytdlpErr?.stderr || ytdlpErr?.message || ''} ${ytdlErr?.message || ''}`;
+      if (/not a bot|429|sign in/i.test(rawErrText)) {
+        throw new Error(
+          'YouTube blocked this cloud server IP (rate-limit / sign-in check). Use the Audius full-track results in search, add YTDLP_COOKIES_BASE64 in Render env vars, or run the server on your own PC Wi-Fi.'
+        );
+      }
       const msg = ytdlpErr ? `yt-dlp: ${ytdlpErr.message}; ytdl-core: ${ytdlErr.message}` : ytdlErr.message;
       throw new Error(`Could not resolve YouTube audio: ${msg}`);
     }
@@ -392,6 +427,37 @@ async function searchYouTube(query) {
   return searchYouTubeViaYtdlp(query);
 }
 
+async function searchAudius(query) {
+  try {
+    const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=PulseWave`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const list = Array.isArray(json.data) ? json.data : [];
+    return list
+      .filter((t) => t && t.id && t.is_streamable !== false && (t.duration || 0) > 0)
+      .slice(0, 10)
+      .map((t) => {
+        const stream = `https://api.audius.co/v1/tracks/${t.id}/stream?app_name=PulseWave`;
+        return {
+          id: `audius_${t.id}`,
+          title: t.title || 'Audius Track',
+          artist: t.user?.name || t.user?.handle || 'Audius Artist',
+          artwork: t.artwork?.['480x480'] || t.artwork?.['150x150'] || '',
+          durationMs: Math.round((t.duration || 0) * 1000),
+          sourceType: 'audius',
+          sourceUrl: t.permalink ? `https://audius.co${t.permalink}` : stream,
+          previewUrl: stream,
+          streamUrl: stream,
+          mimeType: 'audio/mpeg',
+          isFullTrack: true,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
 async function searchOrResolve(query, baseUrl) {
   const detected = detectInputType(query);
 
@@ -404,16 +470,27 @@ async function searchOrResolve(query, baseUrl) {
     return { mode: 'url', detectedType: detected.type, results: [track] };
   }
 
-  const ytResults = await searchYouTube(detected.query);
+  const [audiusResults, ytResults] = await Promise.all([
+    searchAudius(detected.query),
+    searchYouTube(detected.query),
+  ]);
+
+  // Put instant-streaming full-length Audius tracks first so cloud deployments always play & download cleanly,
+  // followed by YouTube results (for local/cookie-authenticated playback).
+  const results = [...audiusResults, ...ytResults];
 
   return {
     mode: 'search',
     query: detected.query,
-    results: ytResults,
+    results,
   };
 }
 
 async function resolveFullByQuery(query, baseUrl) {
+  const audiusResults = await searchAudius(query);
+  if (audiusResults.length > 0) {
+    return audiusResults[0];
+  }
   const ytResults = await searchYouTube(query);
   if (!ytResults.length || !ytResults[0].sourceUrl) {
     throw new Error(`No full track found for "${query}"`);

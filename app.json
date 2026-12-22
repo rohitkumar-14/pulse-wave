@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "790b18f9-0590-44a4-88f6-78dcfe22a201"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.rohitexpo0987.pulsewavemonorepo",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    }
+  }
+}

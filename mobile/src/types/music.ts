@@ -1,4 +1,4 @@
-export type SourceType = 'youtube' | 'reels' | 'catalog' | 'direct' | 'local' | 'demo';
+export type SourceType = 'audius' | 'youtube' | 'reels' | 'catalog' | 'direct' | 'local' | 'demo';
 
 export interface Track {
   id: string;
