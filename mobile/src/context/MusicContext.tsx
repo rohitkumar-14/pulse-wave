@@ -175,9 +175,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     (async () => {
       const saved = await loadPersistedState();
-      // Validate offline files still exist on device
+      // Validate offline files still exist on device and drop any legacy default demo songs
       const cleanedTracks: Record<string, Track> = {};
       for (const [id, tr] of Object.entries(saved.tracksById)) {
+        if (tr.sourceType === 'demo' || id.startsWith('demo_')) continue;
         if (tr.localUri && !verifyLocalFileExists(tr.localUri)) {
           cleanedTracks[id] = { ...tr, localUri: undefined };
         } else {
@@ -188,9 +189,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setServerUrlState(saved.serverUrl);
       setUserNameState(saved.userName || 'Listener');
       setTracksById(cleanedTracks);
-      setLikedIds(saved.likedIds);
-      setPlaylists(saved.playlists);
-      setRecentIds(saved.recentIds);
+      setLikedIds(saved.likedIds.filter((id) => !id.startsWith('demo_')));
+      setPlaylists(
+        saved.playlists.map((p) => ({
+          ...p,
+          trackIds: p.trackIds.filter((id) => !id.startsWith('demo_')),
+        }))
+      );
+      setRecentIds(saved.recentIds.filter((id) => !id.startsWith('demo_')));
       refreshStorageBytes();
       setHydrated(true);
     })();
@@ -294,11 +300,16 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       let sourceUri = playableTrack.localUri || playableTrack.streamUrl || playableTrack.previewUrl;
+      const needsFullResolve =
+        !playableTrack.localUri &&
+        (playableTrack.isFullTrack === false ||
+          playableTrack.sourceType === 'catalog' ||
+          (!sourceUri && Boolean(playableTrack.sourceUrl)));
 
-      if (!sourceUri && playableTrack.sourceUrl) {
+      if (needsFullResolve) {
         setResolvingIds((prev) => ({ ...prev, [track.id]: true }));
         try {
-          playableTrack = await resolveTrackStream(playableTrack, serverUrlRef.current);
+          playableTrack = await resolveTrackStream(playableTrack, serverUrlRef.current, true);
           sourceUri = playableTrack.streamUrl || playableTrack.previewUrl;
         } finally {
           setResolvingIds((prev) => {
@@ -509,12 +520,31 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setDownloadingIds((prev) => ({ ...prev, [track.id]: true }));
       try {
         let readyTrack = track;
-        if (!readyTrack.streamUrl && !readyTrack.previewUrl && readyTrack.sourceUrl) {
-          readyTrack = await resolveTrackStream(readyTrack, serverUrlRef.current);
+        const shouldResolveFull =
+          readyTrack.isFullTrack === false ||
+          readyTrack.sourceType === 'catalog' ||
+          (!readyTrack.streamUrl && !readyTrack.previewUrl && Boolean(readyTrack.sourceUrl));
+
+        if (shouldResolveFull) {
+          readyTrack = await resolveTrackStream(readyTrack, serverUrlRef.current, true);
         }
-        const localUri = await downloadTrackAudioToPhone(readyTrack);
+
+        let localUri: string;
+        try {
+          localUri = await downloadTrackAudioToPhone(readyTrack);
+        } catch (firstErr) {
+          // If stream token expired on server, re-resolve fresh stream URL and retry once
+          if (readyTrack.sourceUrl || readyTrack.title) {
+            readyTrack = await resolveTrackStream(readyTrack, serverUrlRef.current, true);
+            localUri = await downloadTrackAudioToPhone(readyTrack);
+          } else {
+            throw firstErr;
+          }
+        }
+
         const savedTrack: Track = {
           ...readyTrack,
+          isFullTrack: true,
           localUri,
           addedAt: readyTrack.addedAt || Date.now(),
         };

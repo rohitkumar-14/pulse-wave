@@ -8,6 +8,7 @@ const {
   checkYtdlpAvailable,
   searchOrResolve,
   resolveUrlToTrack,
+  resolveFullByQuery,
   getStreamEntry,
 } = require('./resolver');
 const { JamRoomManager } = require('./jamRooms');
@@ -79,6 +80,22 @@ app.get('/api/resolve', async (req, res) => {
   } catch (err) {
     res.status(400).json({
       error: err.message || 'Failed to resolve media link',
+    });
+  }
+});
+
+app.get('/api/resolve-full', async (req, res) => {
+  const q = (req.query.q || '').toString().trim();
+  if (!q) {
+    return res.status(400).json({ error: 'Missing ?q= parameter' });
+  }
+  try {
+    const baseUrl = getBaseUrl(req);
+    const track = await resolveFullByQuery(q, baseUrl);
+    res.json({ track });
+  } catch (err) {
+    res.status(400).json({
+      error: err.message || 'Failed to resolve full track',
     });
   }
 });

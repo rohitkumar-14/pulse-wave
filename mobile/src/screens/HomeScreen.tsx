@@ -12,7 +12,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMusic } from '../context/MusicContext';
 import { ArtworkImage } from '../components/ArtworkImage';
 import { TrackRow } from '../components/TrackRow';
-import { DEMO_TRACKS } from '../services/api';
 import { THEME_LIST } from '../themes/themes';
 import { Track } from '../types/music';
 
@@ -262,36 +261,33 @@ export const HomeScreen: React.FC<Props> = ({
         </View>
       )}
 
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: 4 }]}>
-          Ready to Stream
-        </Text>
-        <Text style={[styles.sectionSub, { color: theme.textMuted, marginBottom: 10 }]}>
-          Play anytime in the background even when your screen is off.
-        </Text>
-        {DEMO_TRACKS.map((track) => {
-          const saved = tracksById[track.id];
-          const displayTrack = saved || track;
-          return (
-            <TrackRow
-              key={displayTrack.id}
-              track={displayTrack}
-              theme={theme}
-              isActive={currentTrack?.id === displayTrack.id}
-              isPlaying={isPlaying}
-              isLiked={likedIds.includes(displayTrack.id)}
-              isSavedOffline={Boolean(displayTrack.localUri)}
-              isDownloading={Boolean(downloadingIds[displayTrack.id])}
-              isResolving={Boolean(resolvingIds[displayTrack.id])}
-              onPress={() => playTrack(displayTrack, DEMO_TRACKS)}
-              onToggleLike={() => toggleLike(displayTrack)}
-              onAddToPlaylist={() => onPickPlaylistForTrack(displayTrack)}
-              onDownload={() => downloadTrackToStorage(displayTrack)}
-              onJamQueue={jamRoom ? () => jamQueueTrack(displayTrack) : undefined}
-            />
-          );
-        })}
-      </View>
+      {playlists.length === 0 && recentTracks.length === 0 && (
+        <View style={styles.section}>
+          <View
+            style={[
+              styles.emptyHomeCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Ionicons name="musical-notes-outline" size={32} color={theme.primary} />
+            <Text style={[styles.emptyHomeTitle, { color: theme.text }]}>
+              Your library is empty
+            </Text>
+            <Text style={[styles.emptyHomeSub, { color: theme.textMuted }]}>
+              Search any song by keyword or paste a YouTube or Instagram Reels link to preview, add to playlists, and save full tracks offline.
+            </Text>
+            <Pressable
+              onPress={onOpenSearch}
+              style={[styles.emptyHomeBtn, { backgroundColor: theme.primary }]}
+            >
+              <Ionicons name="search" size={16} color={theme.primaryText} />
+              <Text style={[styles.emptyHomeBtnText, { color: theme.primaryText }]}>
+                Search Songs
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
     </ScrollView>
   );
 };
@@ -440,5 +436,35 @@ const styles = StyleSheet.create({
   plCardSub: {
     fontSize: 12,
     marginTop: 2,
+  },
+  emptyHomeCard: {
+    alignItems: 'center',
+    padding: 24,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 8,
+  },
+  emptyHomeTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  emptyHomeSub: {
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+    marginBottom: 6,
+  },
+  emptyHomeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 999,
+    gap: 7,
+  },
+  emptyHomeBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

@@ -44,13 +44,14 @@ async function checkYtdlpAvailable() {
   }
 }
 
-async function runYtdlpJson(targetUrl) {
+async function runYtdlpJson(targetUrl, extraArgs = []) {
   const args = [
     '--dump-single-json',
     '--no-playlist',
     '--no-warnings',
     '-f',
-    'bestaudio[ext=m4a]/bestaudio[ext=mp4]/best[ext=mp4]/bestaudio/best',
+    'bestaudio[ext=m4a][protocol!*=m3u8]/bestaudio[ext=mp4][protocol!*=m3u8]/bestaudio[protocol!*=m3u8]/best[ext=mp4][protocol!*=m3u8]/bestaudio/best',
+    ...extraArgs,
     targetUrl,
   ];
 
@@ -318,28 +319,44 @@ async function resolveUrlToTrack(rawUrl, baseUrl) {
   };
 }
 
-async function searchItunes(query) {
+async function searchYouTubeViaYtdlp(query) {
+  const args = [
+    '--flat-playlist',
+    '--dump-single-json',
+    '--no-warnings',
+    `ytsearch10:${query}`,
+  ];
+  const exe = getYtdlpExecutable();
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=10`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.results || [])
-      .filter((item) => item.previewUrl)
-      .map((item) => ({
-        id: `itunes_${item.trackId}`,
-        title: item.trackName,
-        artist: item.artistName,
-        album: item.collectionName,
-        artwork: (item.artworkUrl100 || '').replace('100x100bb', '600x600bb'),
-        durationMs: item.trackTimeMillis || 30000,
-        previewDurationMs: 30000,
-        sourceType: 'catalog',
-        sourceUrl: item.trackViewUrl || '',
-        previewUrl: item.previewUrl,
-        streamUrl: item.previewUrl,
+    let stdout;
+    try {
+      ({ stdout } = await execFileAsync(exe.cmd, [...exe.prefixArgs, ...args], 15000));
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        ({ stdout } = await execFileAsync('python', ['-m', 'yt_dlp', ...args], 15000));
+      } else {
+        throw err;
+      }
+    }
+    const parsed = JSON.parse(stdout);
+    const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+    return entries
+      .filter((v) => v && v.id)
+      .map((v) => ({
+        id: `yt_${v.id}`,
+        title: v.title || 'YouTube Track',
+        artist: v.uploader || v.channel || 'YouTube',
+        artwork:
+          v.thumbnail ||
+          (Array.isArray(v.thumbnails) && v.thumbnails[v.thumbnails.length - 1]?.url) ||
+          `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+        durationMs: Math.round((v.duration || 0) * 1000),
+        sourceType: 'youtube',
+        sourceUrl: v.url || `https://www.youtube.com/watch?v=${v.id}`,
+        previewUrl: null,
+        streamUrl: null,
         mimeType: 'audio/mp4',
-        isFullTrack: false,
+        isFullTrack: true,
       }));
   } catch {
     return [];
@@ -350,25 +367,29 @@ async function searchYouTube(query) {
   try {
     const result = await Promise.race([
       yts(query),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('YouTube search timeout')), 8000)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('YouTube search timeout')), 9000)),
     ]);
-    const videos = (result.videos || []).slice(0, 10);
-    return videos.map((v) => ({
-      id: `yt_${v.videoId}`,
-      title: v.title,
-      artist: v.author?.name || 'YouTube',
-      artwork: v.thumbnail || v.image || '',
-      durationMs: (v.seconds || 0) * 1000 || parseDurationToMs(v.timestamp),
-      sourceType: 'youtube',
-      sourceUrl: v.url,
-      previewUrl: null, // Resolved on demand via /api/resolve
-      streamUrl: null,
-      mimeType: 'audio/mp4',
-      isFullTrack: true,
-    }));
+    const videos = (result.videos || []).filter((v) => v && v.videoId).slice(0, 12);
+    if (videos.length > 0) {
+      return videos.map((v) => ({
+        id: `yt_${v.videoId}`,
+        title: v.title,
+        artist: v.author?.name || 'YouTube',
+        artwork: v.thumbnail || v.image || '',
+        durationMs: (v.seconds || 0) * 1000 || parseDurationToMs(v.timestamp),
+        sourceType: 'youtube',
+        sourceUrl: v.url,
+        previewUrl: null, // Resolved on demand via /api/resolve
+        streamUrl: null,
+        mimeType: 'audio/mp4',
+        isFullTrack: true,
+      }));
+    }
   } catch {
-    return [];
+    // Fall back to yt-dlp ytsearch below
   }
+
+  return searchYouTubeViaYtdlp(query);
 }
 
 async function searchOrResolve(query, baseUrl) {
@@ -383,24 +404,21 @@ async function searchOrResolve(query, baseUrl) {
     return { mode: 'url', detectedType: detected.type, results: [track] };
   }
 
-  const [itunesResults, ytResults] = await Promise.all([
-    searchItunes(detected.query),
-    searchYouTube(detected.query),
-  ]);
-
-  // Interleave YouTube full tracks and iTunes instant-preview catalog tracks
-  const combined = [];
-  const maxLen = Math.max(ytResults.length, itunesResults.length);
-  for (let i = 0; i < maxLen; i++) {
-    if (itunesResults[i]) combined.push(itunesResults[i]);
-    if (ytResults[i]) combined.push(ytResults[i]);
-  }
+  const ytResults = await searchYouTube(detected.query);
 
   return {
     mode: 'search',
     query: detected.query,
-    results: combined,
+    results: ytResults,
   };
+}
+
+async function resolveFullByQuery(query, baseUrl) {
+  const ytResults = await searchYouTube(query);
+  if (!ytResults.length || !ytResults[0].sourceUrl) {
+    throw new Error(`No full track found for "${query}"`);
+  }
+  return resolveUrlToTrack(ytResults[0].sourceUrl, baseUrl);
 }
 
 module.exports = {
@@ -408,5 +426,6 @@ module.exports = {
   detectInputType,
   searchOrResolve,
   resolveUrlToTrack,
+  resolveFullByQuery,
   getStreamEntry,
 };
