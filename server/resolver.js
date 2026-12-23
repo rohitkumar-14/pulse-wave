@@ -3,6 +3,8 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const yts = require('yt-search');
+const ytdl = require('@distube/ytdl-core');
 
 const STREAM_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const streamCache = new Map(); // streamId -> { upstreamUrl, headers, mimeType, title, artist, artwork, durationMs, sourceUrl, createdAt }
@@ -15,22 +17,30 @@ function getCookiesFilePath() {
   const tmpCookies = path.join(os.tmpdir(), 'pulsewave_cookies.txt');
   if (process.env.YTDLP_COOKIES_BASE64) {
     try {
-      const decoded = Buffer.from(process.env.YTDLP_COOKIES_BASE64, 'base64').toString('utf8');
-      fs.writeFileSync(tmpCookies, decoded, 'utf8');
-      return tmpCookies;
+      const decoded = Buffer.from(process.env.YTDLP_COOKIES_BASE64.trim(), 'base64').toString('utf8');
+      if (decoded.trim()) {
+        fs.writeFileSync(tmpCookies, decoded, 'utf8');
+        return tmpCookies;
+      }
     } catch {
       return null;
     }
   }
   if (process.env.YTDLP_COOKIES) {
     try {
-      fs.writeFileSync(tmpCookies, process.env.YTDLP_COOKIES, 'utf8');
-      return tmpCookies;
+      if (process.env.YTDLP_COOKIES.trim()) {
+        fs.writeFileSync(tmpCookies, process.env.YTDLP_COOKIES, 'utf8');
+        return tmpCookies;
+      }
     } catch {
       return null;
     }
   }
   return null;
+}
+
+function isCookiesConfigured() {
+  return Boolean(getCookiesFilePath());
 }
 
 function getYtdlpExecutable() {
@@ -160,6 +170,41 @@ function getStreamEntry(streamId) {
   return entry;
 }
 
+async function resolveWithYtdlCore(url) {
+  const info = await ytdl.getInfo(url);
+  const formats = ytdl.filterFormats(info.formats, 'audioonly');
+  const m4aFormats = formats.filter(
+    (f) => f.container === 'mp4' || f.container === 'm4a' || (f.mimeType && f.mimeType.includes('audio/mp4'))
+  );
+  const chosen =
+    m4aFormats.sort((a, b) => (b.audioBitrate || 0) - (a.audioBitrate || 0))[0] ||
+    formats.sort((a, b) => (b.audioBitrate || 0) - (a.audioBitrate || 0))[0];
+
+  if (!chosen || !chosen.url) {
+    throw new Error('No playable audio stream found via ytdl-core');
+  }
+
+  const details = info.videoDetails;
+  const thumbs = details.thumbnails || [];
+  const artwork = thumbs.length ? thumbs[thumbs.length - 1].url : '';
+
+  return {
+    id: `yt_${details.videoId}`,
+    title: details.title || 'YouTube Audio',
+    artist: details.author?.name || 'YouTube Creator',
+    artwork,
+    durationMs: Number(details.lengthSeconds || 0) * 1000,
+    sourceType: 'youtube',
+    sourceUrl: url,
+    upstreamUrl: chosen.url,
+    mimeType: chosen.container === 'webm' ? 'audio/webm' : 'audio/mp4',
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+    },
+  };
+}
+
 async function resolveInstagramFallback(url) {
   const response = await fetch(url, {
     headers: {
@@ -187,7 +232,7 @@ async function resolveInstagramFallback(url) {
 
   if (!videoUrl) {
     throw new Error(
-      'Could not extract audio from this Instagram Reel. Public Reels may require server cookies (YTDLP_COOKIES_BASE64) when hosted on a cloud IP.'
+      'Could not extract audio from this Instagram Reel. Try adding YTDLP_COOKIES_BASE64 in Render env vars.'
     );
   }
 
@@ -210,12 +255,6 @@ async function resolveInstagramFallback(url) {
 
 async function resolveUrlToTrack(rawUrl, baseUrl) {
   const detected = detectInputType(rawUrl);
-
-  if (detected.type === 'youtube') {
-    throw new Error(
-      'YouTube has been disabled. Search by song name (Audius & Internet Archive) or paste an Instagram Reels or direct MP3/M4A link.'
-    );
-  }
 
   const cachedId = urlToStreamId.get(rawUrl);
   if (cachedId && getStreamEntry(cachedId)) {
@@ -273,12 +312,12 @@ async function resolveUrlToTrack(rawUrl, baseUrl) {
     const chosenUrl = info.url || (Array.isArray(info.requested_formats) && info.requested_formats[0]?.url);
     if (chosenUrl) {
       resolved = {
-        id: `${detected.type === 'reels' ? 'ig' : 'url'}_${info.id || crypto.randomBytes(5).toString('hex')}`,
+        id: `${detected.type === 'reels' ? 'ig' : 'yt'}_${info.id || crypto.randomBytes(5).toString('hex')}`,
         title: info.track || info.title || 'Resolved Audio',
-        artist: info.artist || info.uploader || info.channel || (detected.type === 'reels' ? 'Instagram Reels' : 'Audio Stream'),
+        artist: info.artist || info.uploader || info.channel || (detected.type === 'reels' ? 'Instagram Reels' : 'YouTube'),
         artwork: info.thumbnail || '',
         durationMs: Math.round((info.duration || 0) * 1000),
-        sourceType: detected.type === 'reels' ? 'reels' : 'direct',
+        sourceType: detected.type === 'reels' ? 'reels' : 'youtube',
         sourceUrl: rawUrl,
         upstreamUrl: chosenUrl,
         mimeType: info.ext === 'mp3' ? 'audio/mpeg' : info.ext === 'webm' ? 'audio/webm' : 'audio/mp4',
@@ -287,6 +326,24 @@ async function resolveUrlToTrack(rawUrl, baseUrl) {
     }
   } catch (err) {
     ytdlpErr = err;
+  }
+
+  if (!resolved && detected.type === 'youtube') {
+    try {
+      resolved = await resolveWithYtdlCore(rawUrl);
+    } catch (ytdlErr) {
+      const rawErrText = `${ytdlpErr?.stderr || ytdlpErr?.message || ''} ${ytdlErr?.message || ''}`;
+      if (/not a bot|429|sign in/i.test(rawErrText)) {
+        const hasCookies = isCookiesConfigured();
+        throw new Error(
+          hasCookies
+            ? 'YouTube rejected the configured cookies (expired or rate-limited). Export fresh cookies.txt, update YTDLP_COOKIES_BASE64 in Render, and redeploy.'
+            : 'YouTube requires authentication on this cloud IP. Export cookies.txt from YouTube and set YTDLP_COOKIES_BASE64 in Render Environment Variables.'
+        );
+      }
+      const msg = ytdlpErr ? `yt-dlp: ${ytdlpErr.message}; ytdl-core: ${ytdlErr.message}` : ytdlErr.message;
+      throw new Error(`Could not resolve YouTube audio: ${msg}`);
+    }
   }
 
   if (!resolved && detected.type === 'reels') {
@@ -313,16 +370,92 @@ async function resolveUrlToTrack(rawUrl, baseUrl) {
   };
 }
 
+async function searchYouTubeViaYtdlp(query) {
+  const cookiesPath = getCookiesFilePath();
+  const cookieArgs = cookiesPath ? ['--cookies', cookiesPath] : [];
+  const args = [
+    '--flat-playlist',
+    '--dump-single-json',
+    '--no-warnings',
+    ...cookieArgs,
+    `ytsearch8:${query}`,
+  ];
+  const exe = getYtdlpExecutable();
+  try {
+    let stdout;
+    try {
+      ({ stdout } = await execFileAsync(exe.cmd, [...exe.prefixArgs, ...args], 15000));
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        ({ stdout } = await execFileAsync('python', ['-m', 'yt_dlp', ...args], 15000));
+      } else {
+        throw err;
+      }
+    }
+    const parsed = JSON.parse(stdout);
+    const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+    return entries
+      .filter((v) => v && v.id)
+      .map((v) => ({
+        id: `yt_${v.id}`,
+        title: v.title || 'YouTube Track',
+        artist: v.uploader || v.channel || 'YouTube',
+        artwork:
+          v.thumbnail ||
+          (Array.isArray(v.thumbnails) && v.thumbnails[v.thumbnails.length - 1]?.url) ||
+          `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+        durationMs: Math.round((v.duration || 0) * 1000),
+        sourceType: 'youtube',
+        sourceUrl: v.url || `https://www.youtube.com/watch?v=${v.id}`,
+        previewUrl: null,
+        streamUrl: null,
+        mimeType: 'audio/mp4',
+        isFullTrack: true,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+async function searchYouTube(query) {
+  try {
+    const result = await Promise.race([
+      yts(query),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('YouTube search timeout')), 8000)),
+    ]);
+    const videos = (result.videos || []).filter((v) => v && v.videoId).slice(0, 8);
+    if (videos.length > 0) {
+      return videos.map((v) => ({
+        id: `yt_${v.videoId}`,
+        title: v.title,
+        artist: v.author?.name || 'YouTube',
+        artwork: v.thumbnail || v.image || '',
+        durationMs: (v.seconds || 0) * 1000 || parseDurationToMs(v.timestamp),
+        sourceType: 'youtube',
+        sourceUrl: v.url,
+        previewUrl: null,
+        streamUrl: null,
+        mimeType: 'audio/mp4',
+        isFullTrack: true,
+      }));
+    }
+  } catch {
+    // Fall back to yt-dlp ytsearch below
+  }
+
+  return searchYouTubeViaYtdlp(query);
+}
+
 async function searchAudius(query) {
   try {
     const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=PulseWave`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
     if (!res.ok) return [];
     const json = await res.json();
     const list = Array.isArray(json.data) ? json.data : [];
     return list
       .filter((t) => t && t.id && t.is_streamable !== false && (t.duration || 0) > 0)
-      .slice(0, 10)
+      .slice(0, 6)
       .map((t) => {
         const stream = `https://api.audius.co/v1/tracks/${t.id}/stream?app_name=PulseWave`;
         return {
@@ -359,7 +492,7 @@ async function searchArchiveOrg(query) {
 
     const searchUrl =
       `https://archive.org/advancedsearch.php?q=${encodeURIComponent(queryExpr)}` +
-      '&fl[]=identifier,title,creator&rows=8&output=json';
+      '&fl[]=identifier,title,creator&rows=6&output=json';
 
     const res = await fetch(searchUrl, { signal: AbortSignal.timeout(7000) });
     if (!res.ok) return [];
@@ -367,7 +500,7 @@ async function searchArchiveOrg(query) {
     const docs = Array.isArray(data.response?.docs) ? data.response.docs : [];
 
     const resolved = await Promise.all(
-      docs.slice(0, 6).map(async (doc) => {
+      docs.slice(0, 5).map(async (doc) => {
         try {
           const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`, {
             signal: AbortSignal.timeout(5000),
@@ -375,7 +508,6 @@ async function searchArchiveOrg(query) {
           if (!metaRes.ok) return null;
           const meta = await metaRes.json();
           const files = Array.isArray(meta.files) ? meta.files : [];
-          // Prefer MP3 files under 80 MB so we pick songs rather than huge multi-hour zip/archive dumps
           const mp3 =
             files.find(
               (f) =>
@@ -429,15 +561,16 @@ async function searchOrResolve(query, baseUrl) {
     return { mode: 'url', detectedType: detected.type, results: [track] };
   }
 
-  const [audiusResults, archiveResults] = await Promise.all([
+  const [ytResults, audiusResults, archiveResults] = await Promise.all([
+    searchYouTube(detected.query),
     searchAudius(detected.query),
     searchArchiveOrg(detected.query),
   ]);
 
-  // Interleave Audius and Internet Archive full-track MP3s
   const results = [];
-  const maxLen = Math.max(audiusResults.length, archiveResults.length);
+  const maxLen = Math.max(ytResults.length, audiusResults.length, archiveResults.length);
   for (let i = 0; i < maxLen; i++) {
+    if (ytResults[i]) results.push(ytResults[i]);
     if (audiusResults[i]) results.push(audiusResults[i]);
     if (archiveResults[i]) results.push(archiveResults[i]);
   }
@@ -449,20 +582,30 @@ async function searchOrResolve(query, baseUrl) {
   };
 }
 
-async function resolveFullByQuery(query) {
-  const [audiusResults, archiveResults] = await Promise.all([
+async function resolveFullByQuery(query, baseUrl) {
+  const [audiusResults, archiveResults, ytResults] = await Promise.all([
     searchAudius(query),
     searchArchiveOrg(query),
+    searchYouTube(query),
   ]);
-  const best = audiusResults[0] || archiveResults[0];
-  if (!best) {
-    throw new Error(`No full track found for "${query}"`);
+  if (ytResults[0]?.sourceUrl && isCookiesConfigured()) {
+    try {
+      return await resolveUrlToTrack(ytResults[0].sourceUrl, baseUrl);
+    } catch {
+      // fall through to Audius/Archive
+    }
   }
-  return best;
+  if (audiusResults[0]) return audiusResults[0];
+  if (archiveResults[0]) return archiveResults[0];
+  if (ytResults[0]?.sourceUrl) {
+    return resolveUrlToTrack(ytResults[0].sourceUrl, baseUrl);
+  }
+  throw new Error(`No full track found for "${query}"`);
 }
 
 module.exports = {
   checkYtdlpAvailable,
+  isCookiesConfigured,
   detectInputType,
   searchOrResolve,
   resolveUrlToTrack,

@@ -40,6 +40,7 @@ export interface SearchApiResponse {
 export async function checkServerHealth(serverUrl: string): Promise<{
   ok: boolean;
   ytdlpAvailable: boolean;
+  youtubeCookiesConfigured?: boolean;
   activeRooms: number;
   lanAddresses: string[];
 }> {

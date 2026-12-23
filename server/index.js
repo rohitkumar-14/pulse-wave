@@ -6,6 +6,7 @@ const cors = require('cors');
 const { WebSocketServer } = require('ws');
 const {
   checkYtdlpAvailable,
+  isCookiesConfigured,
   searchOrResolve,
   resolveUrlToTrack,
   resolveFullByQuery,
@@ -46,6 +47,7 @@ app.get('/health', async (_req, res) => {
     ok: true,
     service: 'pulsewave-server',
     ytdlpAvailable,
+    youtubeCookiesConfigured: isCookiesConfigured(),
     activeRooms: jamManager.getActiveRoomCount(),
     lanAddresses: getLanAddresses(),
     port: PORT,

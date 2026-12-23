@@ -58,6 +58,7 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
     const q = query.trim();
     if (!q) return null;
     if (/instagram\.com|instagr\.am/i.test(q)) return 'Instagram Reels Link Detected';
+    if (/youtube\.com|youtu\.be|music\.youtube\.com/i.test(q)) return 'YouTube Song Link Detected';
     if (/^https?:\/\//i.test(q)) return 'Audio URL Detected';
     return 'Keyword Song Search';
   }, [query]);
@@ -72,7 +73,7 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
       setResults(res.results);
       setSearchMode(res.detectedType || res.mode);
       if (res.results.length === 0) {
-        setError('No playable tracks found. Try another keyword or paste an Instagram Reels / audio URL.');
+        setError('No playable tracks found. Try another keyword or paste a YouTube / Reels URL.');
       }
     } catch (err: any) {
       setError(err?.message || 'Search failed.');
@@ -95,7 +96,7 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
       <View style={styles.header}>
         <Text style={[styles.heading, { color: theme.text }]}>Search & Link Resolver</Text>
         <Text style={[styles.subheading, { color: theme.textMuted }]}>
-          Search full MP3 tracks (Audius & Internet Archive), or paste an Instagram Reels or direct audio link to preview & save.
+          Search YouTube, Audius & Internet Archive, or paste a YouTube / Reels link to preview & save.
         </Text>
 
         <View
@@ -109,7 +110,7 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={() => runSearch()}
-            placeholder="Search songs or paste Reels / audio URL..."
+            placeholder="Paste Reels / YouTube URL or song name..."
             placeholderTextColor={theme.textSubtle}
             autoCapitalize="none"
             autoCorrect={false}
@@ -141,6 +142,8 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
                 name={
                   detectedInputKind.includes('Reels')
                     ? 'logo-instagram'
+                    : detectedInputKind.includes('YouTube')
+                    ? 'logo-youtube'
                     : 'musical-note'
                 }
                 size={14}
@@ -195,6 +198,8 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
               <Text style={[styles.resultsTitle, { color: theme.text }]}>
                 {searchMode === 'reels'
                   ? 'Extracted Reels Audio'
+                  : searchMode === 'youtube'
+                  ? 'Resolved YouTube Audio'
                   : `Results (${results.length})`}
               </Text>
               <Text style={[styles.resultsHint, { color: theme.textMuted }]}>
