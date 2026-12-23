@@ -1,6 +1,6 @@
 # PulseWave — Expo Music App
 
-A custom-themed, Spotify-style Expo React Native music player with background playback (continues when the screen turns off), mobile device storage for offline playlists & liked tracks, Reels / YouTube / keyword search with live preview, and real-time **Listen Together (Jam)** rooms.
+A custom-themed , Spotify-style Expo React Native music player with background playback (continues when the screen turns off), mobile device storage for offline playlists & liked tracks, Reels / YouTube / keyword search with live preview, and real-time **Listen Together (Jam)** rooms.
 
 ## Features
 
