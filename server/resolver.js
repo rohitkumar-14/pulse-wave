@@ -11,6 +11,12 @@ const streamCache = new Map(); // streamId -> { upstreamUrl, headers, mimeType, 
 const urlToStreamId = new Map(); // normalizedUrl -> streamId
 
 function getCookiesFilePath() {
+  const secretFile = '/etc/secrets/cookies.txt';
+  if (fs.existsSync(secretFile)) return secretFile;
+
+  const envPath = process.env.YTDLP_COOKIES_PATH;
+  if (envPath && fs.existsSync(envPath)) return envPath;
+
   const localCookies = path.join(__dirname, 'cookies.txt');
   if (fs.existsSync(localCookies)) return localCookies;
 
