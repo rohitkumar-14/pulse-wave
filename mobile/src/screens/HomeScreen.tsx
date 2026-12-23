@@ -106,7 +106,7 @@ export const HomeScreen: React.FC<Props> = ({
         >
           <Ionicons name="search" size={20} color={theme.primary} />
           <Text style={[styles.heroSearchText, { color: theme.textMuted }]}>
-            Paste Reels / YouTube link or search songs...
+            Search songs or paste Reels / audio link...
           </Text>
           <View style={[styles.pasteTag, { backgroundColor: theme.accentSoft }]}>
             <Text style={[styles.pasteTagText, { color: theme.primary }]}>Preview</Text>
@@ -274,7 +274,7 @@ export const HomeScreen: React.FC<Props> = ({
               Your library is empty
             </Text>
             <Text style={[styles.emptyHomeSub, { color: theme.textMuted }]}>
-              Search any song by keyword or paste a YouTube or Instagram Reels link to preview, add to playlists, and save full tracks offline.
+              Search full-length songs across Audius & Internet Archive, or paste an Instagram Reels or audio link to preview, add to playlists, and save offline.
             </Text>
             <Pressable
               onPress={onOpenSearch}

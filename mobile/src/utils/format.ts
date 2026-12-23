@@ -16,9 +16,9 @@ export function formatDuration(ms?: number): string {
 export function getSourceLabel(sourceType: SourceType): string {
   switch (sourceType) {
     case 'audius':
-      return 'Full MP3';
-    case 'youtube':
-      return 'YouTube';
+      return 'Audius';
+    case 'archive':
+      return 'Archive';
     case 'reels':
       return 'Reels';
     case 'catalog':

@@ -42,7 +42,7 @@ export const SettingsScreen: React.FC<Props> = ({ onBack }) => {
       const res = await checkServerHealth(draftUrl);
       const lan = res.lanAddresses?.[0];
       setHealthStatus(
-        `Connected! yt-dlp: ${res.ytdlpAvailable ? 'Enabled (Reels + YouTube)' : 'Fallback mode'}` +
+        `Connected! yt-dlp: ${res.ytdlpAvailable ? 'Enabled (Reels)' : 'Fallback mode'}` +
           (lan ? ` · LAN IP: http://${lan}:4000` : '')
       );
     } catch (err: any) {
