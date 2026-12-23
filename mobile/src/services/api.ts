@@ -1,6 +1,6 @@
 import { Track } from '../types/music';
 
-export const DEFAULT_SERVER_URL = 'https://pulsewave-server-i31o.onrender.com';
+export const DEFAULT_SERVER_URL = 'https://pulse-wave.onrender.com/';
 
 export function normalizeServerUrl(url: string): string {
   const trimmed = (url || '').trim().replace(/\/+$/, '');
@@ -121,7 +121,7 @@ export async function searchOrResolveQuery(
     }
     throw new Error(
       err?.message ||
-        'Could not reach companion server. Check your server URL in Settings.'
+      'Could not reach companion server. Check your server URL in Settings.'
     );
   } finally {
     clearTimeout(timeout);
