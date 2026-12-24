@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -11,19 +11,25 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useMusic } from '../context/MusicContext';
-import { searchOrResolveQuery } from '../services/api';
+import {
+  fetchSearchSuggestions,
+  fetchTrendingSuggestions,
+  searchOrResolveQuery,
+  TrendingSuggestion,
+} from '../services/api';
 import { Track } from '../types/music';
 import { TrackRow } from '../components/TrackRow';
+import { ArtworkImage } from '../components/ArtworkImage';
 
 interface Props {
   onPickPlaylistForTrack: (track: Track) => void;
 }
 
-const SUGGESTED_QUERIES = [
-  'Blinding Lights',
-  'Lo-fi chill beats',
-  'Kesariya Arijit Singh',
-  'Synthwave night drive',
+const REELS_DISCOVERY_TAGS = [
+  'Trending Instagram Reels Songs',
+  'Latest Bollywood Hits',
+  'Latest Punjabi Hits',
+  'Slowed & Reverb Hindi',
 ];
 
 export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
@@ -53,6 +59,64 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
   } = useMusic();
 
   const [loading, setLoading] = useState(false);
+  const [trending, setTrending] = useState<TrendingSuggestion[]>([]);
+  const [loadingTrending, setLoadingTrending] = useState(true);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const lastSubmittedQueryRef = useRef('');
+
+  useEffect(() => {
+    let active = true;
+    setLoadingTrending(true);
+    fetchTrendingSuggestions(serverUrl)
+      .then((items) => {
+        if (active) setTrending(items);
+      })
+      .finally(() => {
+        if (active) setLoadingTrending(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [serverUrl]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (
+      !trimmed ||
+      trimmed.length < 2 ||
+      /^https?:\/\//i.test(trimmed) ||
+      trimmed === lastSubmittedQueryRef.current
+    ) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const list = await fetchSearchSuggestions(trimmed, serverUrl);
+      if (!cancelled) {
+        setSuggestions(list);
+        setShowSuggestions(list.length > 0);
+      }
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, serverUrl]);
+
+  const refreshTrending = async () => {
+    setLoadingTrending(true);
+    try {
+      const items = await fetchTrendingSuggestions(serverUrl);
+      setTrending(items);
+    } finally {
+      setLoadingTrending(false);
+    }
+  };
 
   const detectedInputKind = useMemo(() => {
     const q = query.trim();
@@ -66,6 +130,9 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
   const runSearch = async (overrideQuery?: string) => {
     const target = (overrideQuery ?? query).trim();
     if (!target) return;
+    lastSubmittedQueryRef.current = target;
+    setShowSuggestions(false);
+    setSuggestions([]);
     setLoading(true);
     setError(null);
     try {
@@ -81,6 +148,13 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleClearSearch = () => {
+    lastSubmittedQueryRef.current = '';
+    setSuggestions([]);
+    setShowSuggestions(false);
+    clearSearch();
   };
 
   const handlePaste = async () => {
@@ -108,7 +182,12 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
           <Ionicons name="search" size={20} color={theme.primary} />
           <TextInput
             value={query}
-            onChangeText={setQuery}
+            onChangeText={(text) => {
+              if (text.trim() !== lastSubmittedQueryRef.current) {
+                lastSubmittedQueryRef.current = '';
+              }
+              setQuery(text);
+            }}
             onSubmitEditing={() => runSearch()}
             placeholder="Paste Reels / YouTube URL or song name..."
             placeholderTextColor={theme.textSubtle}
@@ -119,7 +198,7 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
           />
           {query.length > 0 ? (
             <Pressable
-              onPress={clearSearch}
+              onPress={handleClearSearch}
               hitSlop={8}
             >
               <Ionicons name="close-circle" size={20} color={theme.textMuted} />
@@ -134,6 +213,38 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
             </Pressable>
           )}
         </View>
+
+        {showSuggestions && suggestions.length > 0 && (
+          <View
+            style={[
+              styles.suggestDropdown,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            {suggestions.slice(0, 6).map((s, idx) => (
+              <Pressable
+                key={`${s}-${idx}`}
+                onPress={() => {
+                  setQuery(s);
+                  runSearch(s);
+                }}
+                style={[
+                  styles.suggestRow,
+                  idx < Math.min(suggestions.length, 6) - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: theme.border,
+                  },
+                ]}
+              >
+                <Ionicons name="logo-youtube" size={14} color={theme.primary} />
+                <Text style={[styles.suggestText, { color: theme.text }]} numberOfLines={1}>
+                  {s}
+                </Text>
+                <Ionicons name="arrow-up-outline" size={14} color={theme.textSubtle} />
+              </Pressable>
+            ))}
+          </View>
+        )}
 
         <View style={styles.actionBar}>
           {detectedInputKind ? (
@@ -211,27 +322,84 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
         ListEmptyComponent={
           !loading ? (
             <View style={styles.emptyWrap}>
-              <Text style={[styles.tryLabel, { color: theme.textSubtle }]}>
-                TRY SEARCHING OR PASTING A LINK
-              </Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.tryLabel, { color: theme.textSubtle }]}>
+                  LATEST & REELS-POPULAR HITS
+                </Text>
+                <Pressable onPress={refreshTrending} hitSlop={8} style={styles.refreshBtn}>
+                  {loadingTrending ? (
+                    <ActivityIndicator size="small" color={theme.primary} />
+                  ) : (
+                    <>
+                      <Ionicons name="refresh" size={13} color={theme.primary} />
+                      <Text style={[styles.refreshText, { color: theme.primary }]}>Refresh</Text>
+                    </>
+                  )}
+                </Pressable>
+              </View>
+
               <View style={styles.chipsWrap}>
-                {SUGGESTED_QUERIES.map((q) => (
+                {REELS_DISCOVERY_TAGS.map((tagQuery) => (
                   <Pressable
-                    key={q}
+                    key={tagQuery}
                     onPress={() => {
-                      setQuery(q);
-                      runSearch(q);
+                      setQuery(tagQuery);
+                      runSearch(tagQuery);
                     }}
                     style={[
                       styles.chip,
-                      { backgroundColor: theme.surface, borderColor: theme.border },
+                      { backgroundColor: theme.accentSoft, borderColor: theme.primary },
                     ]}
                   >
-                    <Ionicons name="trending-up" size={14} color={theme.primary} />
-                    <Text style={[styles.chipText, { color: theme.text }]}>{q}</Text>
+                    <Ionicons name="flame" size={14} color={theme.primary} />
+                    <Text style={[styles.chipText, { color: theme.primary }]}>{tagQuery}</Text>
                   </Pressable>
                 ))}
               </View>
+
+              {trending.length > 0 && (
+                <View style={styles.trendingList}>
+                  {trending.map((item, idx) => (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => {
+                        setQuery(item.query);
+                        runSearch(item.query);
+                      }}
+                      style={[
+                        styles.trendingRow,
+                        { backgroundColor: theme.surface, borderColor: theme.border },
+                      ]}
+                    >
+                      <Text style={[styles.rankNum, { color: theme.textSubtle }]}>
+                        {idx + 1}
+                      </Text>
+                      <ArtworkImage
+                        uri={item.artwork}
+                        size={42}
+                        borderRadius={8}
+                        theme={theme}
+                      />
+                      <View style={styles.trendingMeta}>
+                        <Text style={[styles.trendingTitle, { color: theme.text }]} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <Text style={[styles.trendingArtist, { color: theme.textMuted }]} numberOfLines={1}>
+                          {item.artist}
+                        </Text>
+                      </View>
+                      {item.tag ? (
+                        <View style={[styles.tagPill, { backgroundColor: theme.surfaceHigh }]}>
+                          <Text style={[styles.tagPillText, { color: theme.secondary }]}>
+                            {item.tag}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <Ionicons name="search" size={16} color={theme.primary} />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
 
               <View
                 style={[
@@ -241,7 +409,7 @@ export const SearchScreen: React.FC<Props> = ({ onPickPlaylistForTrack }) => {
               >
                 <Ionicons name="information-circle-outline" size={20} color={theme.secondary} />
                 <Text style={[styles.tipText, { color: theme.textMuted }]}>
-                  Tip: Adding a song to any playlist automatically saves its audio to your phone storage for offline & screen-off background playback.
+                  Tip: Tap any trending song above to find playable full tracks, or paste an Instagram Reels / YouTube URL directly. Adding to a playlist saves it offline on your phone.
                 </Text>
               </View>
             </View>
@@ -378,17 +546,88 @@ const styles = StyleSheet.create({
   emptyWrap: {
     marginTop: 14,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  refreshText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   tryLabel: {
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1,
-    marginBottom: 10,
+  },
+  suggestDropdown: {
+    marginTop: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  suggestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  suggestText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '500',
   },
   chipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 18,
+    marginBottom: 16,
+  },
+  trendingList: {
+    gap: 8,
+    marginBottom: 16,
+  },
+  trendingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 10,
+  },
+  rankNum: {
+    width: 18,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  trendingMeta: {
+    flex: 1,
+  },
+  trendingTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  trendingArtist: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  tagPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  tagPillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
   },
   chip: {
     flexDirection: 'row',

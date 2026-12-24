@@ -238,7 +238,7 @@ async function resolveInstagramFallback(url) {
 
   if (!videoUrl) {
     throw new Error(
-      'Could not extract audio from this Instagram Reel. Try adding YTDLP_COOKIES_BASE64 in Render env vars.'
+      'Could not extract audio from this Instagram Reel. Add a fresh Render Secret File at /etc/secrets/cookies.txt (or YTDLP_COOKIES_PATH) for private/rate-limited Reels.'
     );
   }
 
@@ -343,8 +343,8 @@ async function resolveUrlToTrack(rawUrl, baseUrl) {
         const hasCookies = isCookiesConfigured();
         throw new Error(
           hasCookies
-            ? 'YouTube rejected the configured cookies (expired or rate-limited). Export fresh cookies.txt, update YTDLP_COOKIES_BASE64 in Render, and redeploy.'
-            : 'YouTube requires authentication on this cloud IP. Export cookies.txt from YouTube and set YTDLP_COOKIES_BASE64 in Render Environment Variables.'
+            ? 'YouTube rejected the configured cookies (expired or rotated). Export fresh YouTube cookies.txt, update Render Secret File (/etc/secrets/cookies.txt), and redeploy.'
+            : 'YouTube requires authentication on this cloud IP. Export cookies.txt from YouTube and add it as a Render Secret File at /etc/secrets/cookies.txt.'
         );
       }
       const msg = ytdlpErr ? `yt-dlp: ${ytdlpErr.message}; ytdl-core: ${ytdlErr.message}` : ytdlErr.message;
@@ -609,6 +609,108 @@ async function resolveFullByQuery(query, baseUrl) {
   throw new Error(`No full track found for "${query}"`);
 }
 
+const TRENDING_TTL_MS = 15 * 60 * 1000;
+let trendingCache = { updatedAt: 0, items: [] };
+
+const FALLBACK_TRENDING_SONGS = [
+  { title: 'Ashke', artist: 'Karan Aujla & MXRCI', region: 'IN', tag: 'Trending' },
+  { title: 'Straight Up', artist: 'Karan Aujla & MXRCI', region: 'IN', tag: 'Trending' },
+  { title: 'Tu Mil Jaaye', artist: 'Arijit Singh & Ed Sheeran', region: 'IN', tag: 'Bollywood' },
+  { title: 'Gehra Hua', artist: 'Arijit Singh', region: 'IN', tag: 'Reels Vibe' },
+  { title: 'Luxury', artist: 'Cheema Y & Gur Sidhu', region: 'IN', tag: 'Punjabi' },
+  { title: 'Aeroplane', artist: 'Paal Dabba', region: 'IN', tag: 'Reels Viral' },
+  { title: 'Antidote', artist: 'Karan Aujla', region: 'IN', tag: 'Reels Hit' },
+  { title: 'Sapphire', artist: 'Ed Sheeran & Arijit Singh', region: 'GLOBAL', tag: 'Global Hit' },
+  { title: 'Die With A Smile', artist: 'Lady Gaga & Bruno Mars', region: 'GLOBAL', tag: 'Global' },
+  { title: 'APT.', artist: 'ROSE & Bruno Mars', region: 'GLOBAL', tag: 'Reels Viral' },
+  { title: 'Birds of a Feather', artist: 'Billie Eilish', region: 'GLOBAL', tag: 'Trending' },
+  { title: 'Tauba Tauba', artist: 'Karan Aujla', region: 'IN', tag: 'Reels Hit' },
+];
+
+function cleanChartTitle(name) {
+  return String(name || '')
+    .replace(/\s*\(From\s+"[^"]+"\)/gi, '')
+    .replace(/\s*\[(?:Tamil|Hindi|Telugu|Malayalam|Kannada|Punjabi)\]/gi, '')
+    .trim();
+}
+
+async function fetchAppleChart(country, limit, tag) {
+  const url = `https://rss.marketingtools.apple.com/api/v2/${country}/music/most-played/${limit}/songs.json`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+  if (!res.ok) return [];
+  const data = await res.json();
+  const rows = Array.isArray(data?.feed?.results) ? data.feed.results : [];
+  return rows
+    .filter((item) => item && item.name)
+    .map((item) => {
+      const title = cleanChartTitle(item.name);
+      const artist = String(item.artistName || '').trim();
+      return {
+        id: `chart_${country}_${item.id || crypto.randomBytes(4).toString('hex')}`,
+        title,
+        artist,
+        query: `${title} ${artist}`.trim(),
+        artwork: item.artworkUrl100 || '',
+        region: country.toUpperCase(),
+        tag,
+      };
+    });
+}
+
+async function getTrendingSuggestions() {
+  if (trendingCache.items.length > 0 && Date.now() - trendingCache.updatedAt < TRENDING_TTL_MS) {
+    return trendingCache.items;
+  }
+
+  const [inItems, usItems] = await Promise.all([
+    fetchAppleChart('in', 20, 'India Top').catch(() => []),
+    fetchAppleChart('us', 12, 'Global Hit').catch(() => []),
+  ]);
+
+  const combined = [];
+  const seen = new Set();
+  for (const candidate of [...inItems, ...usItems]) {
+    if (!candidate) continue;
+    const key = candidate.title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push(candidate);
+  }
+
+  const finalItems =
+    combined.length > 0
+      ? combined.slice(0, 24)
+      : FALLBACK_TRENDING_SONGS.map((item, idx) => ({
+          id: `fallback_${idx}`,
+          title: item.title,
+          artist: item.artist,
+          query: `${item.title} ${item.artist}`.trim(),
+          artwork: '',
+          region: item.region,
+          tag: item.tag,
+        }));
+
+  trendingCache = { updatedAt: Date.now(), items: finalItems };
+  return finalItems;
+}
+
+async function getSearchSuggestions(query) {
+  const trimmed = String(query || '').trim();
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return [];
+  try {
+    const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(trimmed)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data?.[1]) ? data[1] : [];
+    return list
+      .filter((s) => typeof s === 'string' && s.trim().length > 0)
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
 module.exports = {
   checkYtdlpAvailable,
   isCookiesConfigured,
@@ -617,4 +719,6 @@ module.exports = {
   resolveUrlToTrack,
   resolveFullByQuery,
   getStreamEntry,
+  getTrendingSuggestions,
+  getSearchSuggestions,
 };

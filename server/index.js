@@ -11,6 +11,8 @@ const {
   resolveUrlToTrack,
   resolveFullByQuery,
   getStreamEntry,
+  getTrendingSuggestions,
+  getSearchSuggestions,
 } = require('./resolver');
 const { JamRoomManager } = require('./jamRooms');
 
@@ -52,6 +54,28 @@ app.get('/health', async (_req, res) => {
     lanAddresses: getLanAddresses(),
     port: PORT,
   });
+});
+
+app.get('/api/trending', async (_req, res) => {
+  try {
+    const items = await getTrendingSuggestions();
+    res.json({ items });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to fetch trending songs' });
+  }
+});
+
+app.get('/api/suggest', async (req, res) => {
+  const q = (req.query.q || '').toString().trim();
+  if (!q) {
+    return res.json({ suggestions: [] });
+  }
+  try {
+    const suggestions = await getSearchSuggestions(q);
+    res.json({ suggestions });
+  } catch {
+    res.json({ suggestions: [] });
+  }
 });
 
 app.get('/api/search', async (req, res) => {

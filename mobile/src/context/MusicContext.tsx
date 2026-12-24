@@ -186,7 +186,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
       setThemeIdState(saved.themeId);
-      setServerUrlState(saved.serverUrl);
+      setServerUrlState(normalizeServerUrl(saved.serverUrl));
       setUserNameState(saved.userName || 'Listener');
       setTracksById(cleanedTracks);
       setLikedIds(saved.likedIds.filter((id) => !id.startsWith('demo_')));
