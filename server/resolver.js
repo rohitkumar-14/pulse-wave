@@ -87,10 +87,13 @@ async function checkYtdlpAvailable() {
 async function runYtdlpJson(targetUrl, extraArgs = []) {
   const cookiesPath = getCookiesFilePath();
   const cookieArgs = cookiesPath ? ['--cookies', cookiesPath] : [];
+  const nodeMajor = Number((process.versions.node || '0').split('.')[0]);
+  const jsRuntimeArgs = nodeMajor >= 22 ? ['--js-runtimes', 'node'] : [];
   const args = [
     '--dump-single-json',
     '--no-playlist',
     '--no-warnings',
+    ...jsRuntimeArgs,
     '-f',
     'bestaudio[ext=m4a][protocol!*=m3u8]/bestaudio[ext=mp4][protocol!*=m3u8]/bestaudio[protocol!*=m3u8]/best[ext=mp4][protocol!*=m3u8]/bestaudio/best',
     ...cookieArgs,
@@ -338,16 +341,19 @@ async function resolveUrlToTrack(rawUrl, baseUrl) {
     try {
       resolved = await resolveWithYtdlCore(rawUrl);
     } catch (ytdlErr) {
-      const rawErrText = `${ytdlpErr?.stderr || ytdlpErr?.message || ''} ${ytdlErr?.message || ''}`;
-      if (/not a bot|429|sign in/i.test(rawErrText)) {
+      const ytdlpText = `${ytdlpErr?.stderr || ytdlpErr?.message || ''}`;
+      const ytdlText = `${ytdlErr?.message || ''}`;
+      if (/not a bot|sign in|cookies/i.test(ytdlpText) || (!ytdlpErr && /not a bot|429|sign in/i.test(ytdlText))) {
         const hasCookies = isCookiesConfigured();
         throw new Error(
           hasCookies
-            ? 'YouTube rejected the configured cookies (expired or rotated). Export fresh YouTube cookies.txt, update Render Secret File (/etc/secrets/cookies.txt), and redeploy.'
+            ? 'YouTube rejected the configured cookies (expired or rotated). Export fresh YouTube cookies.txt from a private window, update Render Secret File (/etc/secrets/cookies.txt), and redeploy.'
             : 'YouTube requires authentication on this cloud IP. Export cookies.txt from YouTube and add it as a Render Secret File at /etc/secrets/cookies.txt.'
         );
       }
-      const msg = ytdlpErr ? `yt-dlp: ${ytdlpErr.message}; ytdl-core: ${ytdlErr.message}` : ytdlErr.message;
+      const msg = ytdlpErr
+        ? `yt-dlp: ${ytdlpErr.stderr || ytdlpErr.message}; ytdl-core: ${ytdlErr.message}`
+        : ytdlErr.message;
       throw new Error(`Could not resolve YouTube audio: ${msg}`);
     }
   }
